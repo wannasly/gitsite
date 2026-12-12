@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowUpRight, ArrowRight, ArrowDown, Menu, X, Check, Copy, Mail,
-  Compass, Layers, Terminal, Cpu, Zap,
+  Compass, Layers, Terminal, Cpu,
 } from 'lucide-react';
 import {
-  motion, useInView, useReducedMotion, useMotionValue, useSpring,
+  motion, useReducedMotion, useMotionValue, useSpring,
   useScroll, useTransform, type Variants,
 } from 'framer-motion';
-import { CONTENT } from './content';
+import { CONTENT, languageUses, toolGroups } from './content';
 import type { VariantProps } from './variants/types';
 
 /* ------------------------------------------------------------------ *
@@ -67,35 +67,6 @@ function Ticks({ className = '' }: { className?: string }) {
   );
 }
 
-function Counter({ value }: { value: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: '-40px' });
-  const reduce = useReducedMotion();
-  const [shown, setShown] = useState('0');
-  const target = parseFloat(value);
-  const decimals = value.includes('.') ? 1 : 0;
-
-  useEffect(() => {
-    if (!inView) return;
-    if (reduce || Number.isNaN(target)) {
-      setShown(value);
-      return;
-    }
-    const start = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const p = Math.min((now - start) / 1150, 1);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setShown((target * eased).toFixed(decimals));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [inView, reduce, target, decimals, value]);
-
-  return <span ref={ref}>{shown}</span>;
-}
-
 function Magnetic({
   children, className = '', href, ariaLabel,
 }: { children: React.ReactNode; className?: string; href: string; ariaLabel?: string }) {
@@ -134,7 +105,9 @@ export default function Site({ lang, setLang }: VariantProps) {
 
   const [active, setActive] = useState('top');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   useEffect(() => {
     const obs = new IntersectionObserver(
@@ -153,10 +126,15 @@ export default function Site({ lang, setLang }: VariantProps) {
     return () => { document.body.style.overflow = ''; };
   }, [menuOpen]);
 
-  const copyToClipboard = useCallback((value: string) => {
-    Promise.resolve(navigator.clipboard?.writeText(value))
-      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })
-      .catch(() => undefined);
+  const copyToClipboard = useCallback(async (id: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      window.clearTimeout(copyTimer.current);
+      setCopiedId(id);
+      copyTimer.current = window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setCopiedId(null);
+    }
   }, []);
 
   const heroRef = useRef<HTMLElement>(null);
@@ -167,8 +145,18 @@ export default function Site({ lang, setLang }: VariantProps) {
   const onHeroMove = (e: React.MouseEvent) => {
     if (reduce || !heroRef.current) return;
     const r = heroRef.current.getBoundingClientRect();
-    mx.set(((e.clientX - r.left) / r.width - 0.5) * 26);
-    my.set(((e.clientY - r.top) / r.height - 0.5) * 20);
+    mx.set(((e.clientX - r.left) / r.width - 0.5) * 10);
+    my.set(((e.clientY - r.top) / r.height - 0.5) * 8);
+  };
+
+  const tiltCard = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (reduce || event.pointerType !== 'mouse') return;
+    const card = event.currentTarget;
+    const bounds = card.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+    const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+    card.style.setProperty('--tilt-x', `${-y * 10}deg`);
+    card.style.setProperty('--tilt-y', `${x * 12}deg`);
   };
 
   const { scrollYProgress } = useScroll();
@@ -200,18 +188,9 @@ export default function Site({ lang, setLang }: VariantProps) {
         <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12">
           <a href="#top" className="flex h-14 shrink-0 items-center gap-2">
             <span className="font-inter text-[15px] font-black tracking-[-0.03em]">{t.brand}</span>
-            <span className="font-mono text-[9px] align-super text-[#8DA6FF]">™</span>
           </a>
 
-          <span className="hidden flex-1 truncate px-4 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-[#9BA6BC] md:block">
-            {t.role}
-          </span>
-
           <div className="flex shrink-0 items-center gap-1">
-            <span className="mr-2 hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC] sm:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#4C6FE7]" />
-              {t.availability}
-            </span>
             <div className="flex items-center rounded-full border border-white/12 bg-white/[0.04]">
               {langBtn('ru')}
               <span className="h-3 w-px bg-white/15" />
@@ -317,21 +296,16 @@ export default function Site({ lang, setLang }: VariantProps) {
         id="top" ref={heroRef}
         onMouseMove={onHeroMove}
         onMouseLeave={() => { mx.set(0); my.set(0); }}
-        className="relative z-10 scroll-mt-24 px-4 pb-16 pt-24 sm:px-8 sm:pt-28 lg:px-12 lg:pl-32"
+        className="relative z-10 scroll-mt-24 px-4 pb-16 pt-24 sm:px-8 sm:pt-28 lg:px-12 lg:pl-48"
       >
         <div className="mx-auto max-w-[1500px]">
-          <motion.div {...onScroll} className="mb-8 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <Label className="text-[#8DA6FF]">{t.hero.kicker}</Label>
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9BA6BC]">{t.about.location}</span>
-          </motion.div>
-
-          <div className="relative">
-            <h1 className="font-inter font-black uppercase leading-[0.86] tracking-[-0.045em]">
+          <div className="hero-layout relative">
+            <h1 className="hero-title font-inter font-black uppercase tracking-[-0.045em]">
               {t.hero.titleLines.map((line, i) => (
                 <span key={i} className="reveal-mask block">
                   <motion.span
                     className="block break-words"
-                    style={{ fontSize: i === 1 ? 'clamp(2rem,7.4vw,7rem)' : 'clamp(2.4rem,9vw,8.6rem)' }}
+                    style={{ fontSize: lang === 'ru' ? '8.45cqw' : '10.3cqw' }}
                     variants={lineReveal} custom={i} initial="hidden" animate="visible"
                   >
                     {line}
@@ -340,28 +314,63 @@ export default function Site({ lang, setLang }: VariantProps) {
               ))}
             </h1>
 
-            {/* floating instrument card */}
-            <motion.div
-              style={{ x: px, y: py }}
-              initial={{ opacity: 0, scale: 0.92, rotate: -8 }}
-              animate={{ opacity: 1, scale: 1, rotate: -7 }}
-              transition={{ duration: 1, delay: 0.5, ease: EASE }}
-              className="pointer-events-none absolute -top-2 right-0 hidden w-[210px] xl:block"
-            >
-              <div className="rounded-[22px] border border-white/12 bg-[#171C26] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
-                <div className="mb-3 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.16em] text-[#9BA6BC]">
-                  <span>SYS / 013</span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#4C6FE7]" />
-                </div>
-                <div className="h-24 rounded-[14px] bg-gradient-to-br from-[#4C6FE7] to-[#3B5BD9]" />
-                <div className="mt-3 space-y-1.5">
-                  <div className="h-1 w-full rounded-full bg-white/10">
-                    <div className="h-1 w-[72%] rounded-full bg-[#ECEFF5]" />
-                  </div>
-                  <div className="h-1 w-full rounded-full bg-white/10">
-                    <div className="h-1 w-[44%] rounded-full bg-[#ECEFF5]" />
-                  </div>
-                </div>
+            <motion.div aria-hidden="true" className="signal-deck" style={{ x: px, y: py }}>
+              <div onPointerMove={tiltCard} className="signal-card route-card">
+                <span>{lang === 'ru' ? 'Маршрутизация' : 'Routing'}</span>
+                <svg viewBox="0 0 180 80" fill="none">
+                  {[12, 40, 68].map(y => (
+                    <g key={y}>
+                      <path d={`M12 40 H55 C90 40 85 ${y} 120 ${y} H167`} stroke="currentColor" opacity=".38" strokeWidth="2" />
+                      <path className="packet" d={`M12 40 H55 C90 40 85 ${y} 120 ${y} H167`} stroke="white" strokeWidth="3" strokeLinecap="round" />
+                      <circle cx="167" cy={y} r="5" fill="currentColor" />
+                    </g>
+                  ))}
+                  <circle cx="12" cy="40" r="7" fill="white" />
+                </svg>
+              </div>
+              <div onPointerMove={tiltCard} className="signal-card chain-card">
+                <span>Web3</span>
+                <svg viewBox="0 0 130 60" style={{ clipPath: "inset(0 3.1%)" }} fill="none" strokeLinejoin="round">
+                  <defs>
+                    <linearGradient id="block-wash">
+                      <stop stopColor="#a5daff" stopOpacity="0" />
+                      <stop offset=".5" stopColor="#a5daff" stopOpacity=".57" />
+                    </linearGradient>
+                    <clipPath id="block-outline">
+                      <path d="M-16 -10 0 -20 16 -10V10L0 20 -16 10Z" />
+                    </clipPath>
+                  </defs>
+                  <g className="blockchain">
+                    {[21, 65, 109, 153].map((x, i) => (
+                      <g key={x} transform={`translate(${x} 30)`}>
+                        {i > 0 && <path d="M-29 0H-15" stroke="#90b1ff" strokeWidth="3" />}
+                        <g className={i === 3 ? 'new-block' : undefined}>
+                          <path d="M-16 -10 0 0V20L-16 10Z" fill="#5078d6" />
+                          <path d="M16 -10 0 0V20L16 10Z" fill="#385cb3" />
+                          <path d="M-16 -10 0 -20 16 -10 0 0Z" fill="#729af1" />
+                          {i === 3 && (
+                            <g clipPath="url(#block-outline)">
+                              <rect className="block-wash" x="-52" y="-20" width="72" height="40" fill="url(#block-wash)" />
+                            </g>
+                          )}
+                          <path d="M-16 -10 0 -20 16 -10V10L0 20 -16 10Z M-16 -10 0 0 16 -10 M0 0V20" stroke="#c3d6ff" strokeWidth="1.3" />
+                        </g>
+                      </g>
+                    ))}
+                  </g>
+                </svg>
+              </div>
+              <div onPointerMove={tiltCard} className="signal-card task-card">
+                <span>{lang === 'ru' ? 'Автоматизация' : 'Automation'}</span>
+                <svg viewBox="0 0 180 42" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M17 21H164" opacity=".45" />
+                  {[17, 90, 163].map(x => (
+                    <g key={x} transform={`translate(${x} 21)`}>
+                      <circle r="14" fill="#4262d4" />
+                      <path pathLength="1" className="task-check" d="M-6 0 -2 4 6 -5" strokeLinecap="round" strokeLinejoin="round" />
+                    </g>
+                  ))}
+                </svg>
               </div>
             </motion.div>
           </div>
@@ -388,22 +397,6 @@ export default function Site({ lang, setLang }: VariantProps) {
             </motion.div>
           </div>
 
-          {/* metrics readout */}
-          <motion.div
-            {...onScroll} custom={3}
-            className="mt-16 grid grid-cols-1 gap-px overflow-hidden rounded-[22px] border border-white/12 bg-white/12 sm:grid-cols-3"
-          >
-            {t.metrics.map((m, i) => (
-              <div key={i} className="relative bg-[#0E1116] p-6">
-                <Ticks className="left-3 top-3 h-3 w-3 text-[#8DA6FF]" />
-                <div className="font-inter text-4xl font-black tracking-[-0.03em] sm:text-5xl">
-                  <Counter value={m.value} />
-                  <span className="text-[#8DA6FF]">{m.suffix}</span>
-                </div>
-                <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC]">{m.label}</div>
-              </div>
-            ))}
-          </motion.div>
         </div>
 
         <motion.a
@@ -415,29 +408,27 @@ export default function Site({ lang, setLang }: VariantProps) {
         </motion.a>
       </section>
 
-      {/* ============================ MARQUEE ============================ */}
-      <div className="relative z-10 overflow-hidden border-y border-white/10 bg-[#141922] py-3" aria-hidden="true">
-        <div className={`flex w-max ${reduce ? '' : 'animate-marquee'}`}>
-          {[...t.marquee, ...t.marquee, ...t.marquee, ...t.marquee].map((item, i) => (
-            <span key={i} className="flex items-center whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.16em]">
-              <span className="mx-5 text-[#4C6FE7]">✦</span>
-              <span className="text-[#C7CFDE]">{item}</span>
-            </span>
-          ))}
-        </div>
-      </div>
+      <ul className="topics relative z-10 mx-auto max-w-[1500px] px-4 sm:px-8 lg:pl-44 lg:pr-12">
+        {t.marquee.map((topic, i) => (
+          <motion.li
+            key={topic}
+            animate={reduce ? { y: 0 } : { y: [0, i % 2 ? 10 : -10, 0] }}
+            transition={{ duration: 4.5, delay: i * 0.08, ease: 'easeInOut' }}
+          >
+            {topic}
+          </motion.li>
+        ))}
+      </ul>
 
       {/* ============================ ABOUT ============================ */}
-      <section id="about" className="relative z-10 scroll-mt-24 px-4 py-24 sm:px-8 lg:px-12 lg:pl-32">
+      <section id="about" className="relative z-10 scroll-mt-24 px-4 py-24 sm:px-8 lg:px-12 lg:pl-48">
         <div className="mx-auto max-w-[1500px]">
           <motion.div {...onScroll} className="mb-10 flex items-end justify-between gap-6">
             <div className="min-w-0">
-              <Label className="text-[#8DA6FF]">{t.about.sectionLabel}</Label>
               <h2 className="mt-3 break-words font-inter text-[clamp(2rem,5.4vw,4.2rem)] font-black uppercase leading-[0.9] tracking-[-0.04em]">
                 {t.about.sectionTitle}
               </h2>
             </div>
-            <span className="shrink-0 font-mono text-[11px] tracking-widest text-[#9BA6BC]">01</span>
           </motion.div>
 
           <div className="grid gap-6 lg:grid-cols-12">
@@ -445,26 +436,14 @@ export default function Site({ lang, setLang }: VariantProps) {
               <Ticks className="left-4 top-4 h-3 w-3 text-[#8DA6FF]" />
               <Label className="text-[#8DA6FF]">{t.about.bioLabel}</Label>
               <p className="mt-5 text-[16px] leading-relaxed text-[#C7CFDE] sm:text-[17px]">{t.about.bio}</p>
-              <div className="mt-8 flex items-center justify-between border-t border-white/10 pt-5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC]">
-                <span>{t.about.location}</span>
-                <span className="flex items-center gap-1.5 text-[#8DA6FF]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#4C6FE7]" />
-                  {t.about.status}
-                </span>
-              </div>
             </motion.div>
 
             <motion.div
               {...onScroll} custom={1}
               className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#4C6FE7] to-[#3B5BD9] p-7 text-white sm:p-9 lg:col-span-5"
             >
-              <span className="absolute right-6 top-5 font-mono text-[10px] opacity-80">™</span>
               <Label className="text-white/90">{t.about.focusLabel}</Label>
               <p className="mt-5 text-[15px] leading-relaxed text-white sm:text-[16px]">{t.about.focus}</p>
-              <div className="mt-8 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-white/90">
-                <Zap className="h-3.5 w-3.5" />
-                {t.stack.sectionLabel}
-              </div>
               <svg aria-hidden="true" viewBox="0 0 200 200" className="pointer-events-none absolute -bottom-16 -right-10 h-48 w-48 opacity-25">
                 <circle cx="100" cy="100" r="86" fill="none" stroke="#fff" strokeWidth="1" />
                 <circle cx="100" cy="100" r="58" fill="none" stroke="#fff" strokeWidth="1" />
@@ -476,75 +455,52 @@ export default function Site({ lang, setLang }: VariantProps) {
       </section>
 
       {/* ============================ STACK ============================ */}
-      <section id="stack" className="relative z-10 scroll-mt-24 bg-[#141922] px-4 py-24 sm:px-8 lg:px-12 lg:pl-32">
+      <section id="stack" className="relative z-10 scroll-mt-24 bg-[#141922] px-4 py-24 sm:px-8 lg:px-12 lg:pl-48">
         <div className="mx-auto max-w-[1500px]">
           <motion.div {...onScroll} className="mb-10 flex items-end justify-between gap-6">
             <div className="min-w-0">
-              <Label className="text-[#8DA6FF]">{t.stack.sectionLabel}</Label>
               <h2 className="mt-3 break-words font-inter text-[clamp(2rem,5.4vw,4.2rem)] font-black uppercase leading-[0.9] tracking-[-0.04em]">
                 {t.stack.sectionTitle}
               </h2>
             </div>
-            <span className="shrink-0 font-mono text-[11px] tracking-widest text-[#9BA6BC]">02</span>
           </motion.div>
 
           <div className="grid gap-6 lg:grid-cols-12">
             <motion.div {...onScroll} className="rounded-[28px] border border-white/12 bg-[#0E1116] p-7 sm:p-9 lg:col-span-7">
               <Label className="text-[#8DA6FF]">{t.stack.languagesLabel}</Label>
-              <div className="mt-7 space-y-7">
-                {t.stack.languages.map((s, i) => (
-                  <div key={s.name}>
-                    <div className="mb-3 flex items-baseline justify-between gap-3">
-                      <span className="font-inter text-lg font-black tracking-[-0.02em]">{s.name}</span>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#9BA6BC]">{s.level}</span>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <div className="relative h-[6px] flex-1 rounded-full bg-white/12">
-                        <motion.div
-                          className="absolute inset-y-0 left-0 rounded-full bg-[#4C6FE7]"
-                          initial={{ width: 0 }}
-                          whileInView={{ width: `${s.pct}%` }}
-                          viewport={{ once: true, margin: '-40px' }}
-                          transition={{ duration: 1, delay: 0.15 + i * 0.12, ease: EASE }}
-                        />
-                        <motion.span
-                          className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#4C6FE7] bg-[#0E1116]"
-                          initial={{ left: '0%' }}
-                          whileInView={{ left: `${s.pct}%` }}
-                          viewport={{ once: true, margin: '-40px' }}
-                          transition={{ duration: 1, delay: 0.15 + i * 0.12, ease: EASE }}
-                        />
-                      </div>
-                      <span className="w-12 shrink-0 text-right font-mono text-[13px] tabular-nums">{s.pct}%</span>
-                    </div>
+              <dl className="mt-5 divide-y divide-white/10">
+                {languageUses.map((language) => (
+                  <div key={language.name} className="grid items-baseline gap-1 py-4 sm:grid-cols-[40%_1fr]">
+                    <dt className="font-inter text-xl font-bold tracking-tight">{language.name}</dt>
+                    <dd className="text-sm leading-relaxed text-[#C7CFDE]">{language[lang]}
+                      {language.name === 'C/C++' && (lang === 'ru' ? ' · Оптимизация кода' : ' · Code optimization')}</dd>
                   </div>
                 ))}
-              </div>
+                <div className="grid items-baseline gap-1 py-4 sm:grid-cols-[40%_1fr]">
+                  <dt className="font-inter text-xl font-bold tracking-tight">{lang === 'ru' ? 'Английский язык' : 'English'}</dt>
+                  <dd className="text-sm text-[#C7CFDE]">{lang === 'ru' ? 'Продвинутый уровень' : 'Advanced'}</dd>
+                </div>
+              </dl>
             </motion.div>
 
             <motion.div {...onScroll} custom={1} className="rounded-[28px] border border-white/12 bg-[#0E1116] p-7 sm:p-9 lg:col-span-5">
               <Label className="text-[#8DA6FF]">{t.stack.toolsLabel}</Label>
-              <div className="mt-6 grid grid-cols-2 gap-2.5">
-                {t.stack.tools.map((tool) => (
-                  <span
-                    key={tool}
-                    className="flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/12 bg-[#171C26] px-3 text-center font-mono text-[10px] uppercase leading-tight tracking-[0.1em] text-[#C7CFDE] transition-colors hover:border-[#4C6FE7] hover:bg-[#4C6FE7] hover:text-white"
-                  >
-                    {tool}
-                  </span>
+              <dl className="mt-5 divide-y divide-white/10">
+                {toolGroups.map((group) => (
+                  <div key={group.en} className="py-4">
+                    <dt className="mb-1 font-bold">{group[lang]}</dt>
+                    <dd className="text-sm leading-6 text-[#C7CFDE]">{group.tools.join(' · ')}
+                      {group.en === 'Networking' && (lang === 'ru' ? ' · Локальные сети' : ' · Local networks')}</dd>
+                  </div>
                 ))}
-              </div>
-              <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC]">
-                <span>FIG. 02</span>
-                <span>× {t.stack.tools.length}</span>
-              </div>
+              </dl>
             </motion.div>
           </div>
         </div>
       </section>
 
       {/* ============================ PROJECTS ============================ */}
-      <section id="projects" className="relative z-10 scroll-mt-24 px-4 py-24 sm:px-8 lg:px-12 lg:pl-32">
+      <section id="projects" className="relative z-10 scroll-mt-24 px-4 py-24 sm:px-8 lg:px-12 lg:pl-48">
         <div className="mx-auto max-w-[1500px]">
           <motion.div {...onScroll} className="mb-10 flex items-end justify-between gap-6">
             <div className="min-w-0">
@@ -553,7 +509,6 @@ export default function Site({ lang, setLang }: VariantProps) {
                 {t.projects.sectionTitle}
               </h2>
             </div>
-            <span className="shrink-0 font-mono text-[11px] tracking-widest text-[#9BA6BC]">03</span>
           </motion.div>
 
           <div className="border-t border-white/15">
@@ -579,21 +534,22 @@ export default function Site({ lang, setLang }: VariantProps) {
                       <h3 className="mt-2 break-words font-inter text-[clamp(1.35rem,3.1vw,2.4rem)] font-black leading-[0.98] tracking-[-0.035em]">
                         {p.title}
                       </h3>
+                      {p.href && (
+                        <a
+                          href={p.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[#8DA6FF] underline underline-offset-4 group-hover:text-white"
+                        >
+                          GitHub <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+                        </a>
+                      )}
                     </div>
                   </div>
 
-                  <p className="text-[14px] leading-relaxed text-[#C7CFDE] transition-colors group-hover:text-white/90 lg:col-span-5">
+                  <p className="text-[14px] leading-relaxed text-[#C7CFDE] transition-colors group-hover:text-white/90 lg:col-span-7">
                     {p.description}
                   </p>
-
-                  <div className="flex items-start justify-between gap-4 lg:col-span-2 lg:flex-col lg:items-end">
-                    <span className="font-mono text-[11px] tracking-widest text-[#9BA6BC] transition-colors group-hover:text-white/80">
-                      {p.year}
-                    </span>
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/25 transition-colors group-hover:border-white/70">
-                      <ArrowUpRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                    </span>
-                  </div>
 
                   <div className="flex flex-wrap gap-2 lg:col-span-12">
                     {p.tags.map((tag) => (
@@ -613,7 +569,7 @@ export default function Site({ lang, setLang }: VariantProps) {
       </section>
 
       {/* ============================ CONTACT ============================ */}
-      <section id="contact" className="relative z-10 scroll-mt-24 bg-[#141922] px-4 py-24 sm:px-8 lg:px-12 lg:pl-32">
+      <section id="contact" className="relative z-10 scroll-mt-24 bg-[#141922] px-4 py-24 sm:px-8 lg:px-12 lg:pl-48">
         <div className="mx-auto max-w-[1500px]">
           <motion.div {...onScroll} className="mb-10 flex items-end justify-between gap-6">
             <div className="min-w-0">
@@ -622,110 +578,82 @@ export default function Site({ lang, setLang }: VariantProps) {
                 {t.contact.sectionTitle}
               </h2>
             </div>
-            <span className="shrink-0 font-mono text-[11px] tracking-widest text-[#9BA6BC]">04</span>
           </motion.div>
 
           <motion.p {...onScroll} className="mb-10 max-w-2xl text-[15px] leading-relaxed text-[#C7CFDE] sm:text-[16px]">
             {t.contact.lead}
           </motion.p>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {t.contact.items.map((c, i) => {
+              const copied = copiedId === c.id;
               const inner = (
                 <>
                   <div className="flex items-center justify-between">
                     <span className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-white/15 text-[#8DA6FF] transition-colors group-hover:border-white/50 group-hover:text-white">
-                      {c.id === 'mail' ? (
+                      {c.id === 'linkedin' ? (
+                        <span aria-hidden="true" className="font-inter text-lg font-black leading-none tracking-tight">in</span>
+                      ) : c.id === 'mail' ? (
                         <Mail className="h-4 w-4" />
                       ) : c.id === 'tg' ? (
                         <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
                           <path d="M21.9 4.3 2.9 11.6c-1.1.4-1 1.1-.2 1.3l4.8 1.5 1.8 5.6c.2.6.4.8.8.8.4 0 .6-.2.8-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.2-.5-1.8-1.8-1.3Z" />
                         </svg>
                       ) : (
-                        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                          <path d="M20.3 4.9A16.6 16.6 0 0 0 16.2 3.6l-.2.4a15 15 0 0 0-4-.4c-1.3 0-2.7.1-4 .4l-.2-.4a16.6 16.6 0 0 0-4.1 1.3C1.3 8.6.6 12.2.9 15.7a16.7 16.7 0 0 0 5 2.5l1-1.7a10.6 10.6 0 0 1-1.7-.8l.4-.3c3.3 1.5 6.9 1.5 10.2 0l.4.3c-.5.3-1.1.6-1.7.8l1 1.7a16.7 16.7 0 0 0 5-2.5c.4-4-.7-7.6-2.2-10.8ZM8.3 13.6c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm7.4 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z" />
+                        <svg viewBox="0 0 20 19" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+                          <path d="M16.224 3.768a14.5 14.5 0 0 0-3.67-1.153c-.158.286-.343.67-.47.976a13.5 13.5 0 0 0-4.067 0c-.128-.306-.317-.69-.476-.976A14.4 14.4 0 0 0 3.868 3.77C1.546 7.28.916 10.703 1.231 14.077a14.7 14.7 0 0 0 4.5 2.306q.545-.748.965-1.587a9.5 9.5 0 0 1-1.518-.74q.191-.14.372-.293c2.927 1.369 6.107 1.369 8.999 0q.183.152.372.294-.723.437-1.52.74.418.838.963 1.588a14.6 14.6 0 0 0 4.504-2.308c.37-3.911-.63-7.302-2.644-10.309m-9.13 8.234c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.894 0 1.614.82 1.599 1.82.001 1-.705 1.82-1.6 1.82m5.91 0c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.893 0 1.614.82 1.599 1.82 0 1-.706 1.82-1.6 1.82" />
                         </svg>
                       )}
                     </span>
-                    {c.copyValue ? (
-                      copied ? <Check className="h-4 w-4 text-[#8DA6FF]" /> : <Copy className="h-4 w-4 text-[#9BA6BC]" />
-                    ) : (
+                    {c.href && (
                       <ArrowUpRight className="h-4 w-4 text-[#9BA6BC] transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
                     )}
                   </div>
-                  <div className="mt-6">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC] transition-colors group-hover:text-white/80">
-                      {c.label}
-                    </div>
-                    <div className="mt-1 break-all font-inter text-[17px] font-black tracking-[-0.02em]">
-                      {c.copyValue && copied ? t.contact.copied : c.value}
-                    </div>
-                    {c.copyValue && (
-                      <div className="mt-1 font-mono text-[10px] text-[#9BA6BC] transition-colors group-hover:text-white/80">
-                        {t.contact.copyHint}
-                      </div>
-                    )}
-                  </div>
+                  <span className="mt-7 font-inter text-[17px] font-black tracking-[-0.02em]">
+                    {c.label}
+                  </span>
                 </>
               );
 
               const cls =
                 'group flex min-h-[168px] cursor-pointer flex-col justify-between rounded-[24px] border border-white/12 bg-[#171C26] p-6 text-left transition-all duration-300 hover:-translate-y-1 hover:border-[#4C6FE7] hover:bg-[#4C6FE7] hover:text-white';
 
-              return c.copyValue ? (
-                <motion.button
-                  key={c.id} {...onScroll} custom={i}
-                  onClick={() => copyToClipboard(c.copyValue as string)}
-                  aria-label={`${c.label}: ${copied ? t.contact.copied : t.contact.copyHint}`}
-                  className={cls}
-                >
-                  {inner}
-                </motion.button>
-              ) : (
-                <motion.a
-                  key={c.id} {...onScroll} custom={i}
-                  href={c.href}
-                  target={c.href?.startsWith('http') ? '_blank' : undefined}
-                  rel="noopener noreferrer"
-                  aria-label={`${c.label}: ${c.value}`}
-                  className={cls}
-                >
-                  {inner}
-                </motion.a>
+              return (
+                <motion.div key={c.id} {...onScroll} custom={i} className="relative">
+                  {c.href ? (
+                    <a
+                      href={c.href}
+                      target={c.href.startsWith('http') ? '_blank' : undefined}
+                      rel="noopener noreferrer"
+                      className={cls + ' h-full'}
+                    >
+                      {inner}
+                    </a>
+                  ) : (
+                    <div className={cls + ' h-full'}>{inner}</div>
+                  )}
+                  <button
+                    type="button"
+                    className={c.copyValue ? 'group absolute inset-0 cursor-pointer rounded-[24px]' : 'group absolute bottom-3.5 right-3.5 cursor-pointer rounded-xl'}
+                    aria-label={copied ? t.contact.copied : (lang === 'ru' ? 'Скопировать ' : 'Copy ') + c.label}
+                    onClick={() => copyToClipboard(c.id, c.copyValue ?? c.value)}
+                  >
+                    <span className={`grid h-11 w-11 place-items-center rounded-xl border border-white/15 bg-[#171C26] text-[#C7CFDE] transition-colors group-hover:border-[#8DA6FF] group-hover:text-white ${c.copyValue ? 'absolute bottom-3.5 right-3.5' : ''}`}>
+                      {copied ? <Check className="h-4 w-4 text-[#8DA6FF]" /> : <Copy className="h-4 w-4" />}
+                    </span>
+                  </button>
+                </motion.div>
               );
             })}
           </div>
 
-          <div className="mt-24">
-            <h2 className="font-inter font-black uppercase leading-[0.86] tracking-[-0.045em]">
-              {t.contact.statement.map((word, i) => (
-                <span key={i} className="reveal-mask block">
-                  <motion.span
-                    className="block break-words"
-                    style={{ fontSize: 'clamp(2.2rem,10vw,8rem)' }}
-                    variants={lineReveal} custom={i}
-                    initial="hidden" whileInView="visible" viewport={{ once: true, margin: '-40px' }}
-                  >
-                    {i === t.contact.statement.length - 1 ? <span className="text-[#8DA6FF]">{word}</span> : word}
-                  </motion.span>
-                </span>
-              ))}
-            </h2>
-          </div>
         </div>
       </section>
 
       {/* ============================ FOOTER ============================ */}
-      <footer className="relative z-10 border-t border-white/15 px-4 py-10 pb-20 sm:px-8 lg:px-12 lg:pl-32">
-        <div className="mx-auto flex max-w-[1500px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <span className="font-inter text-lg font-black tracking-[-0.03em]">{t.brand}</span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC]">{t.footer.rights}</span>
-          </div>
-          <div className="flex items-center gap-5">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9BA6BC]">{t.footer.built}</span>
-            <span className="font-mono text-[10px] tracking-widest text-[#8DA6FF]">013</span>
-          </div>
+      <footer className="relative z-10 border-t border-white/10 px-4 py-5 sm:px-8 lg:px-12 lg:pl-48">
+        <div className="mx-auto max-w-[1500px] text-right font-mono text-[11px] leading-5 text-[#9BA6BC]">
+          {t.footer.built}
         </div>
       </footer>
     </div>
